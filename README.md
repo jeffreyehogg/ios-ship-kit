@@ -1,97 +1,126 @@
 # iOS Ship Kit
 
-An **AI-agent-native template, toolkit, and walkthrough** for building and shipping iOS apps to the Apple App Store with **XcodeGen**, **Xcode Cloud**, **`APP_STORE.md`**, **zero-dependency App Store Connect API sync**, and **automated screenshot framing**.
+**Go from SwiftUI app to the Apple App Store without fighting Xcode, Fastlane, or surprise rejections.**
 
-Battle-tested across real App Store launches and rejections—designed so you (and your AI coding agent) can go from idea to App Store review without fighting `.xcodeproj` merge conflicts, Fastlane Ruby versions, or surprise rejections.
-
----
-
-## What's Inside
-
-| Component | Purpose |
-| :--- | :--- |
-| **[`project.yml`](project.yml)** | Declarative **XcodeGen** spec (Swift 6, strict concurrency, unit + UI tests, optional Widget/Watch templates) so AI agents never corrupt `.xcodeproj`. |
-| **[`AGENTS.md`](AGENTS.md)** | Operating manual that teaches Claude Code, Cursor, Codex, and Antigravity how to build, test, bump versions, and ship safely. |
-| **[`APP_STORE.md`](APP_STORE.md)** | Single source of truth for App Store copy, character limits, App Review notes, release history, and ASO analytics. |
-| **[`scripts/init.sh`](scripts/init.sh)** | Interactive 10-second bootstrapper to rename the starter app, Bundle ID, and Team ID across the repo. |
-| **[`scripts/preflight.py`](scripts/preflight.py)** | Zero-dependency linter: checks character limits, **Guideline 2.3.7** pricing traps, multi-target version sync, `PrivacyInfo.xcprivacy`, export compliance, and RGB PNG alpha channels. |
-| **[`scripts/asc_sync.py`](scripts/asc_sync.py)** | Zero-dependency **App Store Connect API** client (Python 3 + macOS `openssl`): checks build status, syncs metadata from `APP_STORE.md`, and uploads screenshots. |
-| **[`scripts/screenshots.sh`](scripts/screenshots.sh)** & **[`scripts/frame_screenshots.swift`](scripts/frame_screenshots.swift)** | Captures clean `9:41` Simulator screenshots via XCUITest and composites marketing slides (`6.9"`, `6.7"`, `6.3"` alpha-free RGB PNGs) using native macOS CoreGraphics. |
-| **[`guides/`](guides/)** | Step-by-step guides for [Xcode Cloud](guides/xcode-cloud-setup.md), [App Store Connect API](guides/app-store-connect-api.md), [App Review Playbook](guides/app-review-playbook.md), and modular presets ([StoreKit 2](guides/presets/storekit-subscriptions.md), [Auth & Accounts](guides/presets/auth-accounts.md), [Widgets & Watch](guides/presets/extensions.md)). |
-| **[`docs/`](docs/)** | Ready-to-host [`privacy.html`](docs/privacy.html) and [`support.html`](docs/support.html) pages for GitHub Pages, Vercel, or Cloudflare Pages. |
-| **[`skill/SKILL.md`](skill/SKILL.md)** | Drop-in **AI Agent Skill** you can copy into any *existing* iOS repository. |
-
----
-
-## Quick Start (New App)
-
-### Prerequisites
-- macOS with Xcode 16+ installed
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Apple Developer Program membership (for Xcode Cloud & App Store Connect)
-
-### 1. Clone or Use This Template
-```bash
-git clone https://github.com/jeffreyehogg/ios-ship-kit.git my-app
-cd my-app
-```
-
-### 2. Initialize Your App Identity
-```bash
-./scripts/init.sh
-```
-This renames `ShipKitApp`, updates `project.yml`, `AGENTS.md`, `APP_STORE.md`, `Info.plist`, and regenerates your `.xcodeproj`.
-
-### 3. Build, Test & Run Preflight
-```bash
-xcodegen generate
-xcodebuild -project MyApp.xcodeproj -scheme MyApp -destination 'generic/platform=iOS Simulator' build
-python3 scripts/preflight.py
-```
-
-### 4. Generate App Store Screenshots
-Edit `Screenshots_AppStore/slides.json` with your headlines and brand colors, then run:
-```bash
-./scripts/screenshots.sh
-```
-Outputs ready-to-upload RGB PNGs (`1320×2868`, `1290×2796`, `1206×2622`) with clean `9:41` status bars and zero alpha channels:
+Built for solo developers and AI coding agents (Claude Code, Cursor, Codex, Antigravity). Everything runs on built-in macOS tools — **no Ruby, no Node, no `pip install`**.
 
 <p align="center">
-  <img src="Screenshots_AppStore/6.9_inch_1_Home.png" alt="Generated App Store Screenshot 1" width="240" />
+  <img src="Screenshots_AppStore/6.9_inch_1_Home.png" alt="Auto-generated App Store Screenshot 1" width="230" />
   &nbsp;&nbsp;
-  <img src="Screenshots_AppStore/6.9_inch_2_Interactive.png" alt="Generated App Store Screenshot 2" width="240" />
+  <img src="Screenshots_AppStore/6.9_inch_2_Interactive.png" alt="Auto-generated App Store Screenshot 2" width="230" />
 </p>
 
-### 5. Wire Up Xcode Cloud (5 Minutes)
-Follow **[`guides/xcode-cloud-setup.md`](guides/xcode-cloud-setup.md)** once. After that, every `git push origin main` automatically archives, increments your build number, and uploads to App Store Connect.
+---
 
-### 6. Submit to App Store Connect
-- **Default (Zero API Keys Required):** Paste copy from `APP_STORE.md` into App Store Connect, attach the Xcode Cloud build, and submit. You **do not** need an App Store Connect API key to use `ios-ship-kit`.
-- **Optional Power-Up (Automate Metadata & Screenshots):** Run the one-time interactive wizard (auto-detects your downloaded `.p8` key and configures `~/.appstoreconnect/.env.asc` once for all your apps):
-  ```bash
-  python3 scripts/asc_sync.py --setup
-  python3 scripts/asc_sync.py --status
-  python3 scripts/asc_sync.py --sync-metadata
-  python3 scripts/asc_sync.py --upload-screenshots
-  ```
+## Why This Exists
+
+Shipping an iOS app usually breaks in the same 5 places:
+1. AI agents break `.xcodeproj` files → **Solved with `project.yml` (XcodeGen).**
+2. Copy-pasting release notes and losing track of character limits → **Solved with `APP_STORE.md`.**
+3. Surprise App Review rejections (pricing words in Subtitle, missing privacy manifest, transparent PNGs) → **Solved with `make preflight`.**
+4. Spending hours making App Store screenshots → **Solved with `make screenshots` (clean `9:41` status bar + framed `6.9"`, `6.7"`, `6.3"` PNGs).**
+5. Messy code-signing & manual uploads → **Solved with Xcode Cloud (`git push origin main`).**
 
 ---
 
-## Using with an Existing iOS App
+## Choose Your Path
 
-You don't need to start from scratch. Copy these files into your existing repo:
-1. `APP_STORE.md` (fill in your app details)
-2. `scripts/preflight.py` and `scripts/asc_sync.py`
-3. `skill/SKILL.md` (into your agent's skills directory) or merge the release section of `AGENTS.md` into your own `AGENTS.md`
+### Path A — Starting a New iOS App (5 Minutes)
+
+**Requirements:** A Mac with Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+1. Click **Use this template** on GitHub (or clone):
+   ```bash
+   git clone https://github.com/jeffreyehogg/ios-ship-kit.git my-app
+   cd my-app
+   ```
+2. **Name your app** (sets App Name, Bundle ID, and Team ID everywhere):
+   ```bash
+   ./scripts/init.sh
+   ```
+3. **Build, test, and run preflight checks:**
+   ```bash
+   make build
+   make test
+   make preflight
+   ```
+4. **Generate App Store screenshots** (edit headlines & colors in [`Screenshots_AppStore/slides.json`](Screenshots_AppStore/slides.json)):
+   ```bash
+   make screenshots
+   ```
+5. **Turn on automatic uploads** with [Xcode Cloud](guides/xcode-cloud-setup.md) (5-minute one-time setup). From then on, `git push origin main` archives and uploads your build to App Store Connect automatically.
+6. **Submit in App Store Connect:** Paste your copy from [`APP_STORE.md`](APP_STORE.md), attach the Xcode Cloud build, and click Submit.
 
 ---
 
-## Why Zero Dependencies?
+### Path B — Already Have an iOS App?
 
-Everything in `scripts/` runs on stock macOS tools (`python3`, `openssl`, `sips`, `swift`, `xcrun`). No `Gemfile`, no Ruby version managers, no `node_modules`, no `pip install` — so both humans and AI agents can run every command immediately.
+You don't need to start over. Point the tools directly at your existing repo:
+
+```bash
+# Check your existing app for App Review traps & PNG alpha issues
+python3 scripts/preflight.py --repo /path/to/your-app
+
+# Optional: check live App Store & Xcode Cloud build status
+python3 scripts/asc_sync.py --repo /path/to/your-app --status
+```
+
+You can also copy [`APP_STORE.md`](APP_STORE.md) and [`skill/SKILL.md`](skill/SKILL.md) into your repo so your AI coding agent follows the release checklist automatically.
+
+---
+
+## Optional Power-Up: App Store Connect API
+
+You **do not** need an API key to use this kit. If you want to skip copy-pasting metadata/screenshots and check build status from the terminal, run the 1-minute setup wizard once (works across all your iOS apps):
+
+```bash
+make asc-setup     # Guided setup — auto-detects your downloaded .p8 key
+make status        # Check App Store review state & Xcode Cloud builds
+make sync          # Push copy from APP_STORE.md to App Store Connect
+```
+
+See [`guides/app-store-connect-api.md`](guides/app-store-connect-api.md) for details.
+
+---
+
+## All Commands
+
+Run `make help` anytime:
+
+| Command | What It Does |
+| :--- | :--- |
+| `./scripts/init.sh` | Rename the starter app, Bundle ID, and Team ID |
+| `make generate` | Regenerate `.xcodeproj` from `project.yml` |
+| `make build` | Build the app for iOS Simulator |
+| `make test` | Run Swift unit tests on an available iPhone Simulator |
+| `make preflight` | Catch character limits, Guideline 2.3.7 pricing words, version mismatches, missing privacy manifests & PNG alpha channels |
+| `make screenshots` | Capture clean `9:41` Simulator screenshots and frame `6.9"`, `6.7"`, `6.3"` RGB PNGs |
+| `make frame` | Re-frame existing screenshots after tweaking `slides.json` (no Simulator needed) |
+| `make asc-setup` | *(Optional)* One-time wizard to connect App Store Connect API |
+| `make status` | *(Optional)* Check live App Store version & Xcode Cloud build status |
+| `make sync` | *(Optional)* Push `APP_STORE.md` copy to App Store Connect |
+
+---
+
+## Guides & Checklists
+
+- **[Xcode Cloud Setup](guides/xcode-cloud-setup.md)** — Auto-build and upload on `git push main`
+- **[App Review Playbook](guides/app-review-playbook.md)** — Common rejection reasons (2.1, 2.3.7, 1.4.1, ITMS-91053) and how to avoid them
+- **[App Store Connect API](guides/app-store-connect-api.md)** — *(Optional)* Automate metadata and screenshot uploads
+- **Feature Presets:** [In-App Purchases & Subscriptions](guides/presets/storekit-subscriptions.md) · [User Accounts & Login](guides/presets/auth-accounts.md) · [Widgets, Watch & CarPlay](guides/presets/extensions.md)
+- **Ready-to-Host Pages:** [`docs/privacy.html`](docs/privacy.html) · [`docs/support.html`](docs/support.html) *(required URLs for App Store Connect)*
+
+---
+
+## Shipped With This Workflow
+
+Extracted from real App Store launches built with SwiftUI and AI coding agents:
+- **Aura** — Audiobooks & Podcasts (iOS, Watch, Widgets, CarPlay)
+- **Tend** — Baby Tracker & First Foods (iOS, Live Activities, Widgets)
+- **AlgoQuest** — Offline Swift & Python Coding Puzzles (iOS, SpriteKit)
 
 ---
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT — see [`LICENSE`](LICENSE). Contributions welcome (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).

@@ -94,6 +94,6 @@ fi
 
 echo ""
 echo "Done! Next steps:"
-echo "  1. Review APP_STORE.md and fill in your URLs, Subtitle, and Keywords."
-echo "  2. Run: python3 scripts/preflight.py"
-echo "  3. Open ${APP_NAME}.xcodeproj or build via xcodebuild."
+echo "  1. Run: make build && make test && make preflight"
+echo "  2. Update APP_STORE.md with your Subtitle, Keywords, and URLs."
+echo "  3. Run: make screenshots (edit Screenshots_AppStore/slides.json first)."
