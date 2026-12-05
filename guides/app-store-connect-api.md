@@ -1,15 +1,24 @@
-# App Store Connect API Setup Guide
+# App Store Connect API Setup Guide *(Optional)*
 
-[`scripts/asc_sync.py`](../scripts/asc_sync.py) talks directly to Apple's **App Store Connect API v1** using zero third-party dependencies (just stock macOS `python3` + `openssl`).
+> **Completely Optional:** You do **not** need an App Store Connect API key to use `ios-ship-kit`. The default workflow (XcodeGen + `APP_STORE.md` + `preflight.py` + `screenshots.sh` + Xcode Cloud) works with zero secrets. Set this up only if you want terminal commands to check build status or push metadata/screenshots automatically.
 
-It lets you and your AI agent:
-- Check App Store version states and Xcode Cloud build processing status (`--status`)
-- Sync `Subtitle`, `Promotional Text`, `Keywords`, `Description`, `What's New`, and URLs directly from [`APP_STORE.md`](../APP_STORE.md) (`--sync-metadata`)
-- Upload RGB PNG screenshots from `Screenshots_AppStore/` (`--upload-screenshots`)
+[`scripts/asc_sync.py`](../scripts/asc_sync.py) talks directly to Apple's **App Store Connect API v1** using zero third-party dependencies (stock macOS `python3` + `openssl`).
 
 ---
 
-## 1. Create an App Store Connect API Key
+## Quickest Setup (1 Command)
+
+1. Go to **[App Store Connect → Users and Access → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api)** → **Team Keys** → **+** → Name: `iOS Ship Kit`, Access: **App Manager** → **Generate**.
+2. Click **Download** to save `AuthKey_<KEY_ID>.p8` to `~/Downloads`, and copy the **Issuer ID** at the top of the page.
+3. Run the interactive setup wizard:
+   ```bash
+   python3 scripts/asc_sync.py --setup
+   ```
+   It automatically finds your `.p8` file in `~/Downloads`, extracts the Key ID from the filename, secures it in `~/.appstoreconnect/` (`chmod 600`), and saves `~/.appstoreconnect/.env.asc` once for all your iOS repos.
+
+---
+
+## Manual Setup (Alternative)
 
 1. Open [App Store Connect](https://appstoreconnect.apple.com) → **Users and Access** → **Integrations** → **App Store Connect API**.
 2. Under **Team Keys**, click **Generate API Key** (or **+**).

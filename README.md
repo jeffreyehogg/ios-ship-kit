@@ -65,12 +65,12 @@ Outputs ready-to-upload RGB PNGs (`1320×2868`, `1290×2796`, `1206×2622`) with
 ### 5. Wire Up Xcode Cloud (5 Minutes)
 Follow **[`guides/xcode-cloud-setup.md`](guides/xcode-cloud-setup.md)** once. After that, every `git push origin main` automatically archives, increments your build number, and uploads to App Store Connect.
 
-### 6. Sync Metadata & Submit
-- **Tier 1 (Zero Secrets):** Paste copy from `APP_STORE.md` into App Store Connect, attach the Xcode Cloud build, and submit.
-- **Tier 2 (Automated API):** Follow **[`guides/app-store-connect-api.md`](guides/app-store-connect-api.md)**, then run:
+### 6. Submit to App Store Connect
+- **Default (Zero API Keys Required):** Paste copy from `APP_STORE.md` into App Store Connect, attach the Xcode Cloud build, and submit. You **do not** need an App Store Connect API key to use `ios-ship-kit`.
+- **Optional Power-Up (Automate Metadata & Screenshots):** Run the one-time interactive wizard (auto-detects your downloaded `.p8` key and configures `~/.appstoreconnect/.env.asc` once for all your apps):
   ```bash
+  python3 scripts/asc_sync.py --setup
   python3 scripts/asc_sync.py --status
-  python3 scripts/asc_sync.py --dry-run
   python3 scripts/asc_sync.py --sync-metadata
   python3 scripts/asc_sync.py --upload-screenshots
   ```

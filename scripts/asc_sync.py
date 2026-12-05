@@ -12,6 +12,7 @@ Credentials are read from environment variables or `.env.asc` in the repo root:
   ASC_LOCALE     - Locale (default: en-US)
 
 Usage:
+  python3 scripts/asc_sync.py --setup
   python3 scripts/asc_sync.py --dry-run
   python3 scripts/asc_sync.py --check-auth
   python3 scripts/asc_sync.py --status
@@ -28,6 +29,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -422,9 +424,67 @@ def cmd_upload_screenshots(client: ASCClient, bundle_id: str, locale: str, repla
             print(f"  ✓ Uploaded {f.name}")
 
 
+def cmd_setup() -> None:
+    print("=== App Store Connect API Setup (Optional One-Time Config) ===\n")
+    print("1. Open: https://appstoreconnect.apple.com/access/integrations/api")
+    print("2. Click 'Team Keys' -> '+' -> Name: 'iOS Ship Kit' -> Access: 'App Manager' -> Generate.")
+    print("3. Download the AuthKey_<KEY_ID>.p8 file (saved to ~/Downloads) and copy your Issuer ID.\n")
+
+    asc_dir = pathlib.Path.home() / ".appstoreconnect"
+    asc_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(asc_dir, 0o700)
+
+    # Auto-detect AuthKey_*.p8 in ~/.appstoreconnect or ~/Downloads
+    found_keys = sorted(
+        list(asc_dir.glob("AuthKey_*.p8")) + list((pathlib.Path.home() / "Downloads").glob("AuthKey_*.p8")),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    default_key = str(found_keys[0]) if found_keys else ""
+    prompt_key = f"Path to your .p8 file (or drag & drop it here) [{default_key}]: " if default_key else "Path to your .p8 file (drag & drop it here): "
+    raw_key_path = input(prompt_key).strip().strip("'").strip('"') or default_key
+    src_key = pathlib.Path(raw_key_path).expanduser().resolve()
+    if not src_key.exists():
+        raise RuntimeError(f"Key file not found: {src_key}")
+
+    dest_key = asc_dir / src_key.name
+    if src_key != dest_key:
+        shutil.copy2(src_key, dest_key)
+        print(f"  ✓ Copied key to {dest_key}")
+    os.chmod(dest_key, 0o600)
+
+    # Auto-extract 10-char Key ID from AuthKey_<KEY_ID>.p8 if present
+    m_key = re.search(r"AuthKey_([A-Za-z0-9]+)\.p8$", dest_key.name)
+    default_key_id = m_key.group(1) if m_key else ""
+    key_id = input(f"Key ID [{default_key_id}]: ").strip() or default_key_id
+    if not key_id:
+        raise RuntimeError("Key ID is required.")
+
+    issuer_id = input("Issuer ID (UUID from top of Team Keys page): ").strip()
+    if not issuer_id:
+        raise RuntimeError("Issuer ID is required.")
+
+    env_path = asc_dir / ".env.asc"
+    env_path.write_text(
+        "# Global App Store Connect API credentials (shared across all iOS repos)\n"
+        f"ASC_ISSUER_ID={issuer_id}\n"
+        f"ASC_KEY_ID={key_id}\n"
+        f"ASC_KEY_PATH={dest_key}\n"
+        "ASC_BUNDLE_ID=\n"
+        "ASC_LOCALE=en-US\n",
+        encoding="utf-8",
+    )
+    os.chmod(env_path, 0o600)
+    print(f"\n✓ Saved secure global config to {env_path} (chmod 600).")
+    print("  This works across all your iOS repos automatically (Bundle ID is read from each repo's APP_STORE.md).")
+    print("\nTry it now:")
+    print("  python3 scripts/asc_sync.py --repo /path/to/your-app --status")
+
+
 def main() -> int:
     global ROOT
     parser = argparse.ArgumentParser(description="Zero-dependency App Store Connect API Sync")
+    parser.add_argument("--setup", action="store_true", help="Interactive one-time setup wizard for ~/.appstoreconnect/.env.asc")
     parser.add_argument("--repo", help="Path to target iOS repo (defaults to CWD if APP_STORE.md exists, else kit root)")
     parser.add_argument("--dry-run", action="store_true", help="Parse APP_STORE.md and preview payloads without API writes")
     parser.add_argument("--check-auth", action="store_true", help="Verify ES256 JWT auth and fetch app record")
@@ -434,6 +494,11 @@ def main() -> int:
     parser.add_argument("--replace-screenshots", action="store_true", help="Delete existing screenshots in each set before uploading")
     parser.add_argument("--locale", default=None, help="Localization code (default: en-US)")
     args = parser.parse_args()
+
+    if args.setup:
+        cmd_setup()
+        return 0
+
     ROOT = resolve_root(args.repo)
     load_env_file()
     if not args.locale:
