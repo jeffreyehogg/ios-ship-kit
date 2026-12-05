@@ -1,0 +1,41 @@
+# App Review Playbook (Common Rejections & Battle-Tested Fixes)
+
+These rules come directly from real App Store rejections. Keep them in mind before every submission.
+
+---
+
+## Guideline 2.3.7 — Accurate Metadata (Pricing Terms)
+- **Why it happens:** Putting `"Free"`, `"100% Free"`, `"Zero Paywalls"`, or `"No Subscriptions"` in your **Subtitle**, **Promotional Text**, **Keywords**, **What's New**, **Screenshots**, or **Promotional Banners**.
+- **Fix:** Remove all pricing language from those fields and graphics. Focus on concrete user value instead (e.g., `"Feeds, Naps, Diapers & Solids"`).
+- **Automated guard:** `python3 scripts/preflight.py` scans these fields automatically.
+
+## Guideline 2.1 — Information Needed / Incomplete App
+- **Why it happens:** Reviewers can't quickly reach core features, or want proof the app works on a physical device.
+- **Fix:**
+  - Include clear, numbered **App Review Notes** (see Section 3 of [`APP_STORE.md`](../APP_STORE.md)).
+  - If your app has progressive levels or gated content, add a subtle **Reviewer / Practice Mode** toggle or demo account.
+  - If requested, record a 30–60s unedited screen recording on a **physical iPhone** starting from app launch and attach it in App Review Information.
+
+## Guideline 1.4.1 — Safety (Medical / Health Claims)
+- **Why it happens:** Apps that log baby care, fitness, or wellness data are flagged if they offer clinical advice, fever thresholds, or choking/nutrition recommendations without regulatory clearance.
+- **Fix:** Frame and build the app strictly as a **personal log/tracker**, select **Lifestyle** or **Utilities** (not **Medical**), and avoid diagnostic or clinical recommendations unless properly certified.
+
+## Guideline 2.5.2 — Executable Code
+- **Why it happens:** Downloading and executing remote scripts or bytecode.
+- **Fix:** Keep any scripting/puzzle interpreters 100% bundled, sandboxed, and deterministic with a hard operation limit. Note this explicitly in App Review Notes.
+
+## ITMS-91053 — Missing Privacy Manifest
+- **Why it happens:** Using `UserDefaults`, file timestamps, disk space, or system boot time APIs without declaring required reasons in `PrivacyInfo.xcprivacy`.
+- **Fix:** Include `PrivacyInfo.xcprivacy` in your main app **and every app extension** (Widgets, Watch, etc.).
+
+## Export Compliance Prompt on Every Build
+- **Why it happens:** `ITSAppUsesNonExemptEncryption` is missing from `Info.plist`.
+- **Fix:** If you only use standard HTTPS/Apple OS encryption, set `<key>ITSAppUsesNonExemptEncryption</key><false/>` in `Info.plist`.
+
+## China Mainland Availability (ICP Filing)
+- **Why it happens:** Distributing in China mainland requires a Chinese ICP filing for apps with network services or certain categories, which can hold up review.
+- **Fix:** Under **Pricing and Availability → Availability**, deselect **China mainland** unless you specifically hold an ICP filing.
+
+## Asset Uploads Rejected for Transparency
+- **Why it happens:** App Store Connect rejects PNGs that contain an alpha channel (RGBA).
+- **Fix:** Use `swift scripts/frame_screenshots.swift` (always writes RGB PNGs) or run `python3 scripts/preflight.py --fix-alpha`.

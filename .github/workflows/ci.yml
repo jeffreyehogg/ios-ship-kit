@@ -1,0 +1,24 @@
+name: Preflight & Script Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Python script syntax
+        run: python3 -m py_compile scripts/preflight.py scripts/asc_sync.py
+
+      - name: Check shell script syntax
+        run: bash -n scripts/init.sh scripts/screenshots.sh ci_scripts/ci_post_clone.sh
+
+      - name: Run App Store Preflight Validator
+        run: python3 scripts/preflight.py
+
+      - name: Verify App Store Connect dry-run parser
+        run: python3 scripts/asc_sync.py --dry-run

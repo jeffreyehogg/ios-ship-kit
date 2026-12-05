@@ -1,0 +1,29 @@
+{
+  "outputSizes": [
+    { "prefix": "6.9_inch", "width": 1320, "height": 2868 },
+    { "prefix": "6.7_inch", "width": 1290, "height": 2796 },
+    { "prefix": "6.3_inch", "width": 1206, "height": 2622 }
+  ],
+  "slides": [
+    {
+      "id": "1_Home",
+      "rawImage": "1_Home.png",
+      "headline": "Ship iOS Apps\nFaster with AI",
+      "subtitle": "XcodeGen, Xcode Cloud & App Store Connect API",
+      "backgroundTop": "#0F172A",
+      "backgroundBottom": "#1E3A8A",
+      "headlineColor": "#FFFFFF",
+      "subtitleColor": "#CBD5E1"
+    },
+    {
+      "id": "2_Interactive",
+      "rawImage": "2_Interactive.png",
+      "headline": "Catch Rejections\nBefore You Push",
+      "subtitle": "Automated preflight checks & clean 9:41 screenshots",
+      "backgroundTop": "#111827",
+      "backgroundBottom": "#065F46",
+      "headlineColor": "#FFFFFF",
+      "subtitleColor": "#D1FAE5"
+    }
+  ]
+}
