@@ -7,14 +7,14 @@ These rules come directly from real App Store rejections. Keep them in mind befo
 ## Guideline 2.3.7 — Accurate Metadata (Pricing Terms)
 - **Why it happens:** Putting `"Free"`, `"100% Free"`, `"Zero Paywalls"`, or `"No Subscriptions"` in your **Subtitle**, **Promotional Text**, **Keywords**, **What's New**, **Screenshots**, or **Promotional Banners**.
 - **Fix:** Remove all pricing language from those fields and graphics. Focus on concrete user value instead (e.g., `"Feeds, Naps, Diapers & Solids"`).
-- **Automated guard:** `python3 scripts/preflight.py` scans these fields automatically.
+- **Automated guard:** `make preflight` (`python3 scripts/preflight.py`) automatically scans **App Name**, **Subtitle**, **Promotional Text**, **Keywords**, and **What's New** in `APP_STORE.md`. Double-check screenshot headlines in `Screenshots_AppStore/slides.json` and any banners manually.
 
 ## Guideline 2.1 — Information Needed / Incomplete App
 - **Why it happens:** Reviewers can't quickly reach core features, or want proof the app works on a physical device.
 - **Fix:**
   - Include clear, numbered **App Review Notes** (see Section 3 of [`APP_STORE.md`](../APP_STORE.md)).
   - If your app has progressive levels or gated content, add a subtle **Reviewer / Practice Mode** toggle or demo account.
-  - If requested, record a 30–60s unedited screen recording on a **physical iPhone** starting from app launch and attach it in App Review Information.
+  - If requested, record a 30–60 second unedited screen recording on a **physical iPhone** starting from app launch and attach it in App Review Information.
 
 ## Guideline 1.4.1 — Safety (Medical / Health Claims)
 - **Why it happens:** Apps that log baby care, fitness, or wellness data are flagged if they offer clinical advice, fever thresholds, or choking/nutrition recommendations without regulatory clearance.
@@ -38,4 +38,4 @@ These rules come directly from real App Store rejections. Keep them in mind befo
 
 ## Asset Uploads Rejected for Transparency
 - **Why it happens:** App Store Connect rejects PNGs that contain an alpha channel (RGBA).
-- **Fix:** Use `swift scripts/frame_screenshots.swift` (always writes RGB PNGs) or run `python3 scripts/preflight.py --fix-alpha`.
+- **Fix:** Use `make frame` (`swift scripts/frame_screenshots.swift`, which always writes RGB PNGs) or run `python3 scripts/preflight.py --fix-alpha`.

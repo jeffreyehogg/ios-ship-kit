@@ -33,8 +33,12 @@ final class ShipKitAppUITests: XCTestCase {
         // Also write directly to a known directory if SCREENSHOT_OUTPUT_DIR is passed via launchEnvironment
         if let dir = ProcessInfo.processInfo.environment["SCREENSHOT_OUTPUT_DIR"], !dir.isEmpty {
             let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
-            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            try? screenshot.pngRepresentation.write(to: url)
+            do {
+                try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                try screenshot.pngRepresentation.write(to: url)
+            } catch {
+                XCTFail("Failed to save raw screenshot '\(name)' to \(url.path): \(error.localizedDescription)")
+            }
         }
     }
 }

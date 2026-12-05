@@ -11,5 +11,6 @@ Run the checks locally:
 ```bash
 python3 -m py_compile scripts/preflight.py scripts/asc_sync.py
 bash -n scripts/init.sh scripts/screenshots.sh ci_scripts/ci_post_clone.sh
+swiftc -parse scripts/frame_screenshots.swift
 make preflight
 ```

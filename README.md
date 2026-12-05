@@ -55,7 +55,11 @@ Shipping an iOS app usually breaks in the same 5 places:
 
 ### Path B — Already Have an iOS App?
 
-You don't need to start over. Point the tools directly at your existing repo:
+You don't need to start over:
+
+1. Clone this repo once locally (`git clone https://github.com/jeffreyehogg/ios-ship-kit.git`).
+2. Copy [`APP_STORE.md`](APP_STORE.md) into your existing app repo and fill in your **Bundle ID** and metadata (and optionally copy [`skill/SKILL.md`](skill/SKILL.md) for your AI agent).
+3. Run the tools from `ios-ship-kit` against your app:
 
 ```bash
 # Check your existing app for App Review traps & PNG alpha issues
@@ -64,8 +68,6 @@ python3 scripts/preflight.py --repo /path/to/your-app
 # Optional: check live App Store & Xcode Cloud build status
 python3 scripts/asc_sync.py --repo /path/to/your-app --status
 ```
-
-You can also copy [`APP_STORE.md`](APP_STORE.md) and [`skill/SKILL.md`](skill/SKILL.md) into your repo so your AI coding agent follows the release checklist automatically.
 
 ---
 
@@ -95,20 +97,21 @@ Run `make help` anytime:
 | `make test` | Run Swift unit tests on an available iPhone Simulator |
 | `make preflight` | Catch character limits, Guideline 2.3.7 pricing words, version mismatches, missing privacy manifests & PNG alpha channels |
 | `make screenshots` | Capture clean `9:41` Simulator screenshots and frame `6.9"`, `6.7"`, `6.3"` RGB PNGs |
-| `make frame` | Re-frame existing screenshots after tweaking `slides.json` (no Simulator needed) |
+| `make frame` | Re-frame raw screenshots in `Screenshots_AppStore/raw/` after tweaking `slides.json` (run `make screenshots` once first) |
 | `make asc-setup` | *(Optional)* One-time wizard to connect App Store Connect API |
 | `make status` | *(Optional)* Check live App Store version & Xcode Cloud build status |
-| `make sync` | *(Optional)* Push `APP_STORE.md` copy to App Store Connect |
+| `make dry-run` | *(Optional)* Preview App Store Connect metadata payload without writing |
+| `make sync` | *(Optional)* Push `APP_STORE.md` copy to App Store Connect (run `make dry-run` first) |
 
 ---
 
 ## Guides & Checklists
 
-- **[Xcode Cloud Setup](guides/xcode-cloud-setup.md)** — Auto-build and upload on `git push main`
+- **[Xcode Cloud Setup](guides/xcode-cloud-setup.md)** — Auto-build and upload on `git push origin main`
 - **[App Review Playbook](guides/app-review-playbook.md)** — Common rejection reasons (2.1, 2.3.7, 1.4.1, ITMS-91053) and how to avoid them
 - **[App Store Connect API](guides/app-store-connect-api.md)** — *(Optional)* Automate metadata and screenshot uploads
-- **Feature Presets:** [In-App Purchases & Subscriptions](guides/presets/storekit-subscriptions.md) · [User Accounts & Login](guides/presets/auth-accounts.md) · [Widgets, Watch & CarPlay](guides/presets/extensions.md)
-- **Ready-to-Host Pages:** [`docs/privacy.html`](docs/privacy.html) · [`docs/support.html`](docs/support.html) *(required URLs for App Store Connect)*
+- **Feature Presets:** [In-App Purchases & Subscriptions](guides/presets/storekit-subscriptions.md) · [User Accounts & Login](guides/presets/auth-accounts.md) · [Widgets, watchOS & CarPlay](guides/presets/extensions.md)
+- **Ready-to-Host Pages:** [`docs/privacy.html`](docs/privacy.html) · [`docs/support.html`](docs/support.html) *(replace `support@example.com` and host via GitHub Pages or your site for required App Store Connect URLs)*
 
 ---
 

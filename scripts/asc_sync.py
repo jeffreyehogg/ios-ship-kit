@@ -4,11 +4,11 @@ Zero-dependency App Store Connect API v1 Sync Tool for iOS Ship Kit.
 
 Uses stock macOS Python 3 + `openssl` for ES256 JWT signing (no pip installs required).
 
-Credentials are read from environment variables or `.env.asc` in the repo root:
+Credentials are read from environment variables or `.env.asc`:
   ASC_ISSUER_ID  - App Store Connect Issuer ID (UUID)
   ASC_KEY_ID     - API Key ID (10 chars)
   ASC_KEY_PATH   - Path to AuthKey_<KEY_ID>.p8
-  ASC_BUNDLE_ID  - App Bundle ID (falls back to APP_STORE.md)
+  ASC_BUNDLE_ID  - Optional App Bundle ID override (defaults to target repo's APP_STORE.md)
   ASC_LOCALE     - Locale (default: en-US)
 
 Usage:
@@ -17,7 +17,7 @@ Usage:
   python3 scripts/asc_sync.py --check-auth
   python3 scripts/asc_sync.py --status
   python3 scripts/asc_sync.py --sync-metadata
-  python3 scripts/asc_sync.py --upload-screenshots
+  python3 scripts/asc_sync.py --upload-screenshots [--replace-screenshots]
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+
 def resolve_root(repo_arg: str | None) -> pathlib.Path:
     if repo_arg:
         return pathlib.Path(repo_arg).expanduser().resolve()
@@ -50,34 +51,49 @@ def resolve_root(repo_arg: str | None) -> pathlib.Path:
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 API_BASE = "https://api.appstoreconnect.apple.com/v1"
 
-# Map filename prefix -> App Store Connect screenshotDisplayType
-# Note: Apple's APP_IPHONE_67 slot accepts 6.9" (1320x2868) and 6.7" (1290x2796) and auto-scales
-# to smaller iPhones. APP_IPHONE_65 requires 1284x2778 or 1242x2688.
-DISPLAY_TYPE_MAP = {
-    "6.9_inch": "APP_IPHONE_67",
-    "6.5_inch": "APP_IPHONE_65",
-    "6.3_inch": "APP_IPHONE_61",
-}
+EDITABLE_STATES = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")
+
+# Ordered upload slots: (App Store Connect displayType, candidate filename prefixes in priority order)
+# Note: Apple's APP_IPHONE_67 slot accepts 6.9" (1320x2868) or 6.7" (1290x2796) and auto-scales
+# to smaller iPhones. If 6.9_inch_* files exist, 6.7_inch_* is skipped to avoid duplicates.
+SCREENSHOT_SLOTS: list[tuple[str, list[str]]] = [
+    ("APP_IPHONE_67", ["6.9_inch", "6.7_inch"]),
+    ("APP_IPHONE_65", ["6.5_inch"]),
+    ("APP_IPHONE_61", ["6.3_inch"]),
+]
+
+
+def natural_sort_key(path: pathlib.Path) -> list[int | str]:
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)]
 
 
 def load_env_file() -> None:
     kit_root = pathlib.Path(__file__).resolve().parent.parent
-    candidates = [
-        ROOT / ".env.asc",
-        pathlib.Path.home() / ".appstoreconnect" / ".env.asc",
-        kit_root / ".env.asc",
+    # Target repo's own .env.asc may set ASC_BUNDLE_ID; global/kit .env.asc files only supply auth/locale
+    # so a stale ASC_BUNDLE_ID in global config can never overwrite another repo's Bundle ID.
+    candidates: list[tuple[pathlib.Path, bool]] = [
+        (ROOT / ".env.asc", True),
+        (pathlib.Path.home() / ".appstoreconnect" / ".env.asc", False),
+        (kit_root / ".env.asc", ROOT == kit_root),
     ]
-    for env_path in candidates:
-        if not env_path.exists():
+    seen: set[pathlib.Path] = set()
+    for env_path, allow_bundle_id in candidates:
+        resolved = env_path.resolve()
+        if resolved in seen or not env_path.exists():
             continue
+        seen.add(resolved)
         for raw_line in env_path.read_text(encoding="utf-8").splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, val = line.split("=", 1)
+            key = key.strip()
             val = val.strip().strip('"').strip("'")
-            if val:
-                os.environ.setdefault(key.strip(), val)
+            if not val:
+                continue
+            if key == "ASC_BUNDLE_ID" and not allow_bundle_id:
+                continue
+            os.environ.setdefault(key, val)
 
 
 def b64url(data: bytes) -> str:
@@ -93,8 +109,7 @@ def der_to_p1363(der_sig: bytes, key_size: int = 32) -> bytes:
     seq_len = der_sig[idx]
     idx += 1
     if seq_len & 0x80:
-        num_len_bytes = seq_len & 0x7F
-        idx += num_len_bytes
+        idx += seq_len & 0x7F
 
     def read_int() -> bytes:
         nonlocal idx
@@ -105,15 +120,12 @@ def der_to_p1363(der_sig: bytes, key_size: int = 32) -> bytes:
         idx += 1
         raw = der_sig[idx : idx + int_len]
         idx += int_len
-        # Strip leading 0x00 sign padding, then left-pad to key_size
         raw = raw.lstrip(b"\x00")
         if len(raw) > key_size:
             raise ValueError(f"ECDSA integer larger than {key_size} bytes")
         return raw.rjust(key_size, b"\x00")
 
-    r = read_int()
-    s = read_int()
-    return r + s
+    return read_int() + read_int()
 
 
 def generate_jwt(issuer_id: str, key_id: str, key_path: str) -> str:
@@ -137,15 +149,26 @@ def generate_jwt(issuer_id: str, key_id: str, key_path: str) -> str:
     return f"{signing_input}.{b64url(raw_sig)}"
 
 
+def extract_fenced_section(md: str, heading: str) -> str:
+    normalized = md.replace("\r\n", "\n")
+    start_m = re.search(rf"^###\s+{re.escape(heading)}\b[^\n]*\n", normalized, flags=re.M)
+    if not start_m:
+        return ""
+    rest = normalized[start_m.end() :]
+    next_h = re.search(r"^#{1,3}\s+", rest, flags=re.M)
+    block = rest[: next_h.start()] if next_h else rest
+    fence_m = re.search(r"```(?:text)?\n(.*?)```", block, flags=re.S)
+    return fence_m.group(1).strip() if fence_m else ""
+
+
 def parse_app_store_md() -> dict[str, str]:
     md_path = ROOT / "APP_STORE.md"
     if not md_path.exists():
-        raise FileNotFoundError(f"APP_STORE.md not found at {md_path}")
-    md = md_path.read_text(encoding="utf-8")
-
-    def section(heading: str) -> str:
-        m = re.search(rf"^###\s+{re.escape(heading)}\b.*?```(?:text)?\n(.*?)\n```", md, re.M | re.S)
-        return m.group(1).strip() if m else ""
+        raise FileNotFoundError(
+            f"APP_STORE.md not found at {md_path}. "
+            "Copy APP_STORE.md into your repo and fill in your Bundle ID first."
+        )
+    md = md_path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
     def table(field: str) -> str:
         m = re.search(rf"\|\s*\*\*{re.escape(field)}\*\*[^|]*\|\s*`([^`]+)`", md)
@@ -161,12 +184,25 @@ def parse_app_store_md() -> dict[str, str]:
         "supportUrl": table("Support URL"),
         "marketingUrl": table("Marketing URL"),
         "privacyPolicyUrl": table("Privacy Policy URL"),
-        "subtitle": section("Subtitle"),
-        "promotionalText": section("Promotional Text"),
-        "keywords": section("Keywords"),
-        "description": section("Description"),
-        "whatsNew": section("What's New"),
+        "subtitle": extract_fenced_section(md, "Subtitle"),
+        "promotionalText": extract_fenced_section(md, "Promotional Text"),
+        "keywords": extract_fenced_section(md, "Keywords"),
+        "description": extract_fenced_section(md, "Description"),
+        "whatsNew": extract_fenced_section(md, "What's New"),
     }
+
+
+def collect_uploadable_screenshots(shot_dir: pathlib.Path) -> list[tuple[str, str, list[pathlib.Path]]]:
+    plan: list[tuple[str, str, list[pathlib.Path]]] = []
+    if not shot_dir.exists():
+        return plan
+    for display_type, prefixes in SCREENSHOT_SLOTS:
+        for prefix in prefixes:
+            files = sorted(shot_dir.glob(f"{prefix}_*.png"), key=natural_sort_key)
+            if files:
+                plan.append((display_type, prefix, files))
+                break
+    return plan
 
 
 class ASCClient:
@@ -199,57 +235,81 @@ class ASCClient:
         return items[0]
 
     def get_editable_version(self, app_id: str) -> dict[str, Any] | None:
-        res = self.request("GET", f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&limit=5")
-        editable_states = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "WAITING_FOR_REVIEW"}
-        for v in res.get("data", []):
-            if v.get("attributes", {}).get("appStoreState") in editable_states:
-                return v
-        return None
+        q = urllib.parse.urlencode({
+            "filter[platform]": "IOS",
+            "filter[appStoreState]": ",".join(EDITABLE_STATES),
+            "limit": "5",
+        })
+        res = self.request("GET", f"/apps/{app_id}/appStoreVersions?{q}")
+        items = res.get("data", [])
+        return items[0] if items else None
+
+    def has_live_version(self, app_id: str) -> bool:
+        q = urllib.parse.urlencode({
+            "filter[platform]": "IOS",
+            "filter[appStoreState]": "READY_FOR_SALE",
+            "limit": "1",
+        })
+        res = self.request("GET", f"/apps/{app_id}/appStoreVersions?{q}")
+        return bool(res.get("data"))
 
 
 def get_credentials(bundle_fallback: str) -> tuple[str, str, str, str, str]:
     issuer_id = os.environ.get("ASC_ISSUER_ID", "").strip()
     key_id = os.environ.get("ASC_KEY_ID", "").strip()
-    key_path = os.environ.get("ASC_KEY_PATH", "").strip()
+    raw_key_path = os.environ.get("ASC_KEY_PATH", "").strip()
     bundle_id = os.environ.get("ASC_BUNDLE_ID", "").strip() or bundle_fallback
     locale = os.environ.get("ASC_LOCALE", "en-US").strip() or "en-US"
 
-    missing = [k for k, v in [("ASC_ISSUER_ID", issuer_id), ("ASC_KEY_ID", key_id), ("ASC_KEY_PATH", key_path)] if not v]
+    missing = [k for k, v in [("ASC_ISSUER_ID", issuer_id), ("ASC_KEY_ID", key_id), ("ASC_KEY_PATH", raw_key_path)] if not v]
     if missing:
         raise RuntimeError(
             f"Missing App Store Connect credentials: {', '.join(missing)}.\n"
-            "Copy .env.asc.example to .env.asc and fill in your API key details (see guides/app-store-connect-api.md)."
+            "Run 'python3 scripts/asc_sync.py --setup' (see guides/app-store-connect-api.md)."
         )
-    if not pathlib.Path(key_path).exists():
-        raise RuntimeError(f"ASC_KEY_PATH does not exist: {key_path}")
-    return issuer_id, key_id, key_path, bundle_id, locale
+    key_path = pathlib.Path(raw_key_path).expanduser().resolve()
+    if not key_path.is_file():
+        raise RuntimeError(f"ASC_KEY_PATH does not exist or is not a file: {key_path}")
+    if not bundle_id:
+        raise RuntimeError("No Bundle ID found in APP_STORE.md or ASC_BUNDLE_ID.")
+    return issuer_id, key_id, str(key_path), bundle_id, locale
 
 
 def cmd_dry_run(meta: dict[str, str], locale: str) -> None:
     print("=== App Store Connect Sync (Dry Run) ===")
     print(f"Bundle ID: {meta['bundleId']} | Target Version: {meta['version']} | Locale: {locale}\n")
     version_payload = {
-        "description": meta["description"],
-        "keywords": meta["keywords"],
-        "promotionalText": meta["promotionalText"],
-        "whatsNew": meta["whatsNew"],
-        "marketingUrl": meta["marketingUrl"],
-        "supportUrl": meta["supportUrl"],
+        k: v
+        for k, v in {
+            "description": meta["description"] or None,
+            "keywords": meta["keywords"] or None,
+            "promotionalText": meta["promotionalText"] or None,
+            "whatsNew": meta["whatsNew"] or None,
+            "marketingUrl": meta["marketingUrl"] or None,
+            "supportUrl": meta["supportUrl"] or None,
+        }.items()
+        if v is not None
     }
     app_info_payload = {
-        "subtitle": meta["subtitle"],
-        "privacyPolicyUrl": meta["privacyPolicyUrl"],
+        k: v
+        for k, v in {
+            "subtitle": meta["subtitle"] or None,
+            "privacyPolicyUrl": meta["privacyPolicyUrl"] or None,
+        }.items()
+        if v is not None
     }
     print("App Store Version Localization payload:")
     print(json.dumps(version_payload, indent=2))
     print("\nApp Info Localization payload:")
     print(json.dumps(app_info_payload, indent=2))
 
-    shot_dir = ROOT / "Screenshots_AppStore"
-    pngs = sorted(p.name for p in shot_dir.glob("*.png")) if shot_dir.exists() else []
-    print(f"\nScreenshots detected in Screenshots_AppStore/: {len(pngs)}")
-    for name in pngs:
-        print(f"  - {name}")
+    plan = collect_uploadable_screenshots(ROOT / "Screenshots_AppStore")
+    total = sum(len(files) for _, _, files in plan)
+    print(f"\nUploadable screenshots in Screenshots_AppStore/: {total}")
+    for display_type, prefix, files in plan:
+        print(f"  [{display_type} via {prefix}_*]")
+        for f in files:
+            print(f"    - {f.name}")
 
 
 def cmd_status(client: ASCClient, bundle_id: str) -> None:
@@ -276,12 +336,13 @@ def cmd_sync_metadata(client: ASCClient, meta: dict[str, str], bundle_id: str, l
     version = client.get_editable_version(app_id)
     if not version:
         raise RuntimeError(
-            "No editable iOS App Store Version found (e.g., PREPARE_FOR_SUBMISSION). "
+            "No editable iOS App Store Version found (must be PREPARE_FOR_SUBMISSION, REJECTED, or DEVELOPER_REJECTED). "
             "Create a new version in App Store Connect first."
         )
 
     ver_id = version["id"]
     ver_str = version["attributes"].get("versionString")
+    is_update = client.has_live_version(app_id)
     print(f"Updating App Store Version v{ver_str} (id={ver_id}, locale={locale})...")
 
     # 1. Update App Store Version Localization
@@ -293,43 +354,48 @@ def cmd_sync_metadata(client: ASCClient, meta: dict[str, str], bundle_id: str, l
     ver_attrs = {
         k: v
         for k, v in {
-            "description": meta["description"],
-            "keywords": meta["keywords"],
-            "promotionalText": meta["promotionalText"],
-            "whatsNew": meta["whatsNew"] if ver_str not in {"1.0", "1.0.0"} else None,
+            "description": meta["description"] or None,
+            "keywords": meta["keywords"] or None,
+            "promotionalText": meta["promotionalText"] or None,
+            "whatsNew": (meta["whatsNew"] or None) if is_update else None,
             "marketingUrl": meta["marketingUrl"] or None,
             "supportUrl": meta["supportUrl"] or None,
         }.items()
         if v is not None
     }
-    client.request(
-        "PATCH",
-        f"/appStoreVersionLocalizations/{loc['id']}",
-        {"data": {"type": "appStoreVersionLocalizations", "id": loc["id"], "attributes": ver_attrs}},
-    )
-    print("  ✓ Updated Description, Keywords, Promotional Text, URLs" + (" & What's New" if "whatsNew" in ver_attrs else ""))
+    if ver_attrs:
+        client.request(
+            "PATCH",
+            f"/appStoreVersionLocalizations/{loc['id']}",
+            {"data": {"type": "appStoreVersionLocalizations", "id": loc["id"], "attributes": ver_attrs}},
+        )
+        print(f"  ✓ Updated version fields: {', '.join(ver_attrs.keys())}")
+    else:
+        print("  - No non-empty version fields to update.")
 
-    # 2. Update App Info Localization (Subtitle, Privacy Policy URL)
+    # 2. Update App Info Localization (Subtitle, Privacy Policy URL) only when an editable appInfo exists
     app_infos = client.request("GET", f"/apps/{app_id}/appInfos").get("data", [])
-    editable_info = next((i for i in app_infos if i["attributes"].get("appStoreState") != "READY_FOR_SALE"), app_infos[0] if app_infos else None)
+    editable_info = next((i for i in app_infos if i["attributes"].get("appStoreState") in EDITABLE_STATES), None)
     if editable_info:
         info_locs = client.request("GET", f"/appInfos/{editable_info['id']}/appInfoLocalizations").get("data", [])
         info_loc = next((l for l in info_locs if l["attributes"].get("locale") == locale), None)
-        if info_loc:
-            info_attrs = {
-                k: v
-                for k, v in {
-                    "subtitle": meta["subtitle"] or None,
-                    "privacyPolicyUrl": meta["privacyPolicyUrl"] or None,
-                }.items()
-                if v is not None
-            }
+        info_attrs = {
+            k: v
+            for k, v in {
+                "subtitle": meta["subtitle"] or None,
+                "privacyPolicyUrl": meta["privacyPolicyUrl"] or None,
+            }.items()
+            if v is not None
+        }
+        if info_loc and info_attrs:
             client.request(
                 "PATCH",
                 f"/appInfoLocalizations/{info_loc['id']}",
                 {"data": {"type": "appInfoLocalizations", "id": info_loc["id"], "attributes": info_attrs}},
             )
-            print("  ✓ Updated Subtitle & Privacy Policy URL")
+            print(f"  ✓ Updated app info fields: {', '.join(info_attrs.keys())}")
+    else:
+        print("  - Skipping Subtitle / Privacy Policy URL (no editable App Info record found).")
 
 
 def upload_single_screenshot(client: ASCClient, set_id: str, png_path: pathlib.Path) -> None:
@@ -374,9 +440,9 @@ def upload_single_screenshot(client: ASCClient, set_id: str, png_path: pathlib.P
 
 
 def cmd_upload_screenshots(client: ASCClient, bundle_id: str, locale: str, replace: bool = False) -> None:
-    shot_dir = ROOT / "Screenshots_AppStore"
-    if not shot_dir.exists():
-        raise RuntimeError("Screenshots_AppStore/ directory not found.")
+    plan = collect_uploadable_screenshots(ROOT / "Screenshots_AppStore")
+    if not plan:
+        raise RuntimeError("No uploadable PNGs found in Screenshots_AppStore/ (expected 6.9_inch_*, 6.7_inch_*, 6.5_inch_*, or 6.3_inch_*).")
 
     app = client.get_app(bundle_id)
     version = client.get_editable_version(app["id"])
@@ -391,10 +457,7 @@ def cmd_upload_screenshots(client: ASCClient, bundle_id: str, locale: str, repla
     existing_sets = client.request("GET", f"/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets").get("data", [])
     sets_by_type = {s["attributes"]["screenshotDisplayType"]: s["id"] for s in existing_sets}
 
-    for prefix, display_type in DISPLAY_TYPE_MAP.items():
-        files = sorted(shot_dir.glob(f"{prefix}_*.png"))
-        if not files:
-            continue
+    for display_type, prefix, files in plan:
         set_id = sets_by_type.get(display_type)
         if not set_id:
             created = client.request(
@@ -434,26 +497,31 @@ def cmd_setup() -> None:
     asc_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(asc_dir, 0o700)
 
-    # Auto-detect AuthKey_*.p8 in ~/.appstoreconnect or ~/Downloads
     found_keys = sorted(
         list(asc_dir.glob("AuthKey_*.p8")) + list((pathlib.Path.home() / "Downloads").glob("AuthKey_*.p8")),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
     default_key = str(found_keys[0]) if found_keys else ""
-    prompt_key = f"Path to your .p8 file (or drag & drop it here) [{default_key}]: " if default_key else "Path to your .p8 file (drag & drop it here): "
-    raw_key_path = input(prompt_key).strip().strip("'").strip('"') or default_key
+    prompt_key = (
+        f"Path to your .p8 file (or drag & drop it here) [{default_key}]: "
+        if default_key
+        else "Path to your .p8 file (drag & drop it here): "
+    )
+    raw_key_path = input(prompt_key).strip().strip("'").strip('"').replace("\\ ", " ") or default_key
+    if not raw_key_path:
+        raise RuntimeError("A .p8 key file path is required.")
     src_key = pathlib.Path(raw_key_path).expanduser().resolve()
-    if not src_key.exists():
+    if not src_key.is_file():
         raise RuntimeError(f"Key file not found: {src_key}")
 
     dest_key = asc_dir / src_key.name
-    if src_key != dest_key:
+    copied_from_outside = src_key != dest_key
+    if copied_from_outside:
         shutil.copy2(src_key, dest_key)
         print(f"  ✓ Copied key to {dest_key}")
     os.chmod(dest_key, 0o600)
 
-    # Auto-extract 10-char Key ID from AuthKey_<KEY_ID>.p8 if present
     m_key = re.search(r"AuthKey_([A-Za-z0-9]+)\.p8$", dest_key.name)
     default_key_id = m_key.group(1) if m_key else ""
     key_id = input(f"Key ID [{default_key_id}]: ").strip() or default_key_id
@@ -476,7 +544,8 @@ def cmd_setup() -> None:
     )
     os.chmod(env_path, 0o600)
     print(f"\n✓ Saved secure global config to {env_path} (chmod 600).")
-    print("  This works across all your iOS repos automatically (Bundle ID is read from each repo's APP_STORE.md).")
+    if copied_from_outside:
+        print(f"  Tip: You can now delete the original download at {src_key} so your private key lives in one secure spot.")
     print("\nTry it now:")
     print("  python3 scripts/asc_sync.py --repo /path/to/your-app --status")
 
@@ -491,7 +560,7 @@ def main() -> int:
     parser.add_argument("--status", action="store_true", help="Show App Store versions and latest Xcode Cloud builds")
     parser.add_argument("--sync-metadata", action="store_true", help="Push copy from APP_STORE.md to App Store Connect")
     parser.add_argument("--upload-screenshots", action="store_true", help="Upload Screenshots_AppStore/*.png to App Store Connect")
-    parser.add_argument("--replace-screenshots", action="store_true", help="Delete existing screenshots in each set before uploading")
+    parser.add_argument("--replace-screenshots", action="store_true", help="Delete existing screenshots in each set before uploading (implies --upload-screenshots)")
     parser.add_argument("--locale", default=None, help="Localization code (default: en-US)")
     args = parser.parse_args()
 
@@ -505,8 +574,9 @@ def main() -> int:
         args.locale = os.environ.get("ASC_LOCALE", "en-US")
 
     meta = parse_app_store_md()
+    do_upload = args.upload_screenshots or args.replace_screenshots
 
-    if args.dry_run or not any([args.check_auth, args.status, args.sync_metadata, args.upload_screenshots]):
+    if args.dry_run or not any([args.check_auth, args.status, args.sync_metadata, do_upload]):
         cmd_dry_run(meta, args.locale)
         return 0
 
@@ -522,7 +592,7 @@ def main() -> int:
         cmd_status(client, bundle_id)
     if args.sync_metadata:
         cmd_sync_metadata(client, meta, bundle_id, locale)
-    if args.upload_screenshots:
+    if do_upload:
         cmd_upload_screenshots(client, bundle_id, locale, replace=args.replace_screenshots)
 
     return 0

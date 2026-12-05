@@ -14,28 +14,29 @@ Use this skill whenever preparing an iOS release, bumping versions, drafting App
 3. **Enforce App Review Guardrails Before Pushing**:
    - **Guideline 2.3.7**: Never put pricing references (`Free`, `100% Free`, `No Paywall`, `No Subscriptions`, `$0`) in Subtitle, Promotional Text, Keywords, What's New, Screenshots, or Banners.
    - **Character Limits**: App Name ≤ 30, Subtitle ≤ 30, Promotional Text ≤ 170, Keywords ≤ 100 (comma-separated, no spaces after commas), Description ≤ 4000, What's New ≤ 4000.
-   - **Version Sync**: Keep `MARKETING_VERSION` identical across the main app and all extensions (WidgetKit, WatchOS, etc.).
+   - **Version Sync**: Keep `MARKETING_VERSION` identical across the main app and all extensions (WidgetKit, watchOS, etc.).
    - **Privacy & Export Compliance**: Ensure `PrivacyInfo.xcprivacy` exists in every non-test target (ITMS-91053) and `ITSAppUsesNonExemptEncryption` is explicitly set in `Info.plist`.
    - **Assets**: App Store PNGs must have **no alpha channel** (RGB PNG) and match Apple's exact pixel dimensions (`1320×2868` for 6.9", `1290×2796` for 6.7", `1206×2622` for 6.3").
    - **China Mainland**: Remind the developer to keep China mainland deselected in Pricing & Availability unless they hold an ICP filing.
 
 ## Standard Release Loop
 
+*(When a `Makefile` is present, prefer `make generate`, `make build`, `make test`, `make preflight`, `make screenshots`, `make status`, `make dry-run`, and `make sync`.)*
+
 1. **Inspect & Plan**: Read `APP_STORE.md` and `git log` since the last release tag/version.
-2. **Bump Version**: Update `MARKETING_VERSION` in `project.yml` (all targets) and run `xcodegen generate`.
+2. **Bump Version**: Update `MARKETING_VERSION` in `project.yml` (all targets) and run `make generate` (`xcodegen generate`).
 3. **Build & Test**:
-   - Build for `generic/platform=iOS Simulator`.
-   - Run unit tests (`-only-testing:<AppTests>`).
+   - Run `make build` and `make test` (or `xcodebuild` with `CODE_SIGNING_ALLOWED=NO` for unsigned Simulator builds).
 4. **Update `APP_STORE.md`**:
    - Draft concise, benefit-driven `What's New` bullets and update `Promotional Text` / `Description` / `Keywords` if needed.
    - Append the new version to **Release History & Changelog**.
-5. **Preflight Check**: Run `python3 scripts/preflight.py` (must exit `0` with zero errors).
-6. **Screenshots (if UI changed)**: Run `./scripts/screenshots.sh` or `swift scripts/frame_screenshots.swift`.
+5. **Preflight Check**: Run `make preflight` (`python3 scripts/preflight.py`, must exit `0` with zero errors).
+6. **Screenshots (if UI changed)**: Run `make screenshots` (`./scripts/screenshots.sh`) or `make frame` (`swift scripts/frame_screenshots.swift`).
 7. **Ship Build**: Commit and push to `origin/main` to trigger **Xcode Cloud** archive & upload.
 8. **Sync Metadata (Optional API)**:
-   - Run `python3 scripts/asc_sync.py --dry-run` to preview changes.
-   - Run `python3 scripts/asc_sync.py --sync-metadata` (and `--upload-screenshots` if updated).
-   - Check build processing status with `python3 scripts/asc_sync.py --status`.
+   - Run `make dry-run` (`python3 scripts/asc_sync.py --dry-run`) to preview changes.
+   - Run `make sync` (`python3 scripts/asc_sync.py --sync-metadata`) and `--upload-screenshots --replace-screenshots` if updated.
+   - Check build processing status with `make status` (`python3 scripts/asc_sync.py --status`).
 
 ## Handling App Review Rejections
 

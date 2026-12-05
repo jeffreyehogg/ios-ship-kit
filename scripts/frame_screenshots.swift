@@ -32,9 +32,19 @@ struct SlidesConfig: Decodable {
 }
 
 func colorFromHex(_ hex: String) -> NSColor {
-    let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+    var cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+    if cleaned.count == 3 {
+        cleaned = cleaned.map { "\($0)\($0)" }.joined()
+    }
     var int: UInt64 = 0
     Scanner(string: cleaned).scanHexInt64(&int)
+    if cleaned.count == 8 {
+        let r = CGFloat((int >> 24) & 0xFF) / 255.0
+        let g = CGFloat((int >> 16) & 0xFF) / 255.0
+        let b = CGFloat((int >> 8) & 0xFF) / 255.0
+        let a = CGFloat(int & 0xFF) / 255.0
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: a)
+    }
     let r = CGFloat((int >> 16) & 0xFF) / 255.0
     let g = CGFloat((int >> 8) & 0xFF) / 255.0
     let b = CGFloat(int & 0xFF) / 255.0
@@ -137,8 +147,8 @@ func renderSlide(spec: SlideSpec, rawImage: CGImage, size: OutputSize) throws ->
     NSGraphicsContext.restoreGraphicsState()
 
     // 3. Framed iPhone screenshot with soft drop shadow & subtle bezel
-    let aspect = CGFloat(rawImage.width) / CGFloat(rawImage.height)
-    let maxPhoneH = subY - (h * 0.05)
+    let aspect = CGFloat(rawImage.width) / max(1.0, CGFloat(rawImage.height))
+    let maxPhoneH = max(h * 0.25, subY - (h * 0.05))
     let maxPhoneW = w * 0.80
     var phoneW = maxPhoneW
     var phoneH = phoneW / aspect
@@ -147,15 +157,16 @@ func renderSlide(spec: SlideSpec, rawImage: CGImage, size: OutputSize) throws ->
         phoneW = phoneH * aspect
     }
     let phoneX = (w - phoneW) / 2
-    let phoneY = (subY - (h * 0.045) - phoneH) / 2 + (h * 0.02)
+    let phoneY = max(h * 0.02, (subY - (h * 0.045) - phoneH) / 2 + (h * 0.02))
     let phoneRect = CGRect(x: phoneX, y: phoneY, width: phoneW, height: phoneH)
-    let cornerRadius = phoneW * 0.11
+    let cornerRadius = min(phoneW * 0.11, phoneW * 0.45, phoneH * 0.45)
 
     // Drop shadow & bezel
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -h * 0.012), blur: w * 0.04, color: NSColor.black.withAlphaComponent(0.45).cgColor)
     let bezelRect = phoneRect.insetBy(dx: -w * 0.012, dy: -w * 0.012)
-    let bezelPath = CGPath(roundedRect: bezelRect, cornerWidth: cornerRadius + 10, cornerHeight: cornerRadius + 10, transform: nil)
+    let bezelRadius = min(cornerRadius + 10, bezelRect.width * 0.45, bezelRect.height * 0.45)
+    let bezelPath = CGPath(roundedRect: bezelRect, cornerWidth: bezelRadius, cornerHeight: bezelRadius, transform: nil)
     ctx.setFillColor(NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1.0).cgColor)
     ctx.addPath(bezelPath)
     ctx.fillPath()

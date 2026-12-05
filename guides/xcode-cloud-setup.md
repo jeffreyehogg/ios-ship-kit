@@ -5,8 +5,8 @@ Xcode Cloud is included with your Apple Developer Program membership (25 compute
 ---
 
 ## Step 1: Create Your App in App Store Connect
-1. Go to [App Store Connect](https://appstoreconnect.apple.com) → **My Apps** → **+** → **New App**.
-2. Pick **iOS**, enter your **App Name**, select your **Bundle ID** (matching `project.yml`), enter any unique SKU, and click **Create**.
+1. Go to [App Store Connect](https://appstoreconnect.apple.com) → **Apps** → **+** → **New App**.
+2. Pick **iOS**, enter your **App Name**, select your **Bundle ID** (matching `project.yml`), enter any unique SKU, and click **Create**. *(If your Bundle ID isn't listed yet, register it in Apple Developer → Identifiers, or open your `.xcodeproj` in Xcode once with your Team ID set so Automatic Signing creates it.)*
 3. Copy the numeric **Apple ID** (under *App Information → General Information*) into [`APP_STORE.md`](../APP_STORE.md).
 
 ---

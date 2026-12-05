@@ -67,7 +67,7 @@ Open ShipKitApp and get started in seconds.
 ```
 
 ### What's New
-<!-- Max 4000 characters. Displayed in App Store Connect starting with v1.0.1+. -->
+<!-- Max 4000 characters. Displayed in App Store Connect starting with your first update after the initial release. -->
 ```text
 • Initial release with a clean, native SwiftUI experience built for iOS.
 • Works completely offline with no account or setup required.
@@ -121,19 +121,19 @@ Thank you for reviewing our updated submission!
 
 ## 6. Formal App Store Update Checklist
 
-1. **Bump Version:** Update `MARKETING_VERSION` across all targets in [`project.yml`](project.yml) and run `xcodegen generate`.
+1. **Bump Version:** Update `MARKETING_VERSION` across all targets in [`project.yml`](project.yml) and run `make generate`.
 2. **Verify Build & Tests:**
-   - `xcodebuild -project ShipKitApp.xcodeproj -scheme ShipKitApp -destination 'generic/platform=iOS Simulator' build`
-   - `xcodebuild -project ShipKitApp.xcodeproj -scheme ShipKitApp -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -only-testing:ShipKitAppTests test`
+   - `make build`
+   - `make test`
 3. **Update `APP_STORE.md` & Run Preflight:**
    - Update `What's New`, `Promotional Text`, `Keywords`, `Description`, and **Release History & Changelog**.
-   - Run `python3 scripts/preflight.py` and fix any warnings/errors.
+   - Run `make preflight` and fix any warnings/errors.
 4. **Refresh Screenshots (if UI changed):**
-   - Run `./scripts/screenshots.sh` (captures clean 9:41 screenshots + frames into `6.9"`, `6.7"`, `6.3"` RGB PNGs).
+   - Run `make screenshots` (captures clean 9:41 screenshots + frames into `6.9"`, `6.7"`, `6.3"` RGB PNGs).
 5. **Ship via Xcode Cloud:**
    - Commit and push to `origin/main` (Xcode Cloud archives, auto-increments the build number, and uploads to App Store Connect).
 6. **Sync Metadata & Submit:**
-   - Run `python3 scripts/asc_sync.py --dry-run` → `python3 scripts/asc_sync.py --sync-metadata` (or paste copy manually from Section 2).
+   - Run `make dry-run` → `make sync` (or paste copy manually from Section 2).
    - Attach the processed Xcode Cloud build, verify availability, and submit for Apple App Review.
 
 ---

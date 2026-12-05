@@ -3,9 +3,9 @@
 Zero-dependency App Store Preflight Validator for iOS Ship Kit.
 Checks:
   1. APP_STORE.md metadata character limits & keyword hygiene
-  2. App Store Review Guideline 2.3.7 (no pricing terms in Subtitle/Keywords/Promo/What's New)
+  2. App Store Review Guideline 2.3.7 (no pricing terms in App Name/Subtitle/Keywords/Promo/What's New)
   3. project.yml multi-target MARKETING_VERSION consistency & Team ID readiness
-  4. PrivacyInfo.xcprivacy presence & ITSAppUsesNonExemptEncryption in Info.plist
+  4. PrivacyInfo.xcprivacy presence, AppIcon asset check & ITSAppUsesNonExemptEncryption in Info.plist
   5. Screenshots_AppStore PNG dimensions & alpha-channel absence (with optional --fix-alpha)
 """
 
@@ -19,6 +19,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, asdict
 
+
 def resolve_root(repo_arg: str | None) -> pathlib.Path:
     if repo_arg:
         return pathlib.Path(repo_arg).expanduser().resolve()
@@ -29,6 +30,7 @@ def resolve_root(repo_arg: str | None) -> pathlib.Path:
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+EXCLUDED_DIRS = {".xcodeproj", "build", "DerivedData", ".build", ".git", "Pods"}
 
 LIMITS = {
     "App Name": 30,
@@ -57,7 +59,9 @@ VALID_IMAGE_SIZES = {
     (2868, 1320): "6.9-inch iPhone (landscape)",
     (1290, 2796): "6.7-inch iPhone (portrait)",
     (2796, 1290): "6.7-inch iPhone (landscape)",
-    (1260, 2736): "6.5-inch iPhone (portrait)",
+    (1284, 2778): "6.5-inch iPhone (portrait)",
+    (2778, 1284): "6.5-inch iPhone (landscape)",
+    (1260, 2736): "6.5-inch iPhone alt (portrait)",
     (1242, 2688): "6.5-inch iPhone legacy (portrait)",
     (1206, 2622): "6.3-inch iPhone (portrait)",
     (1179, 2556): "6.1-inch iPhone (portrait)",
@@ -76,26 +80,50 @@ class Finding:
     message: str
 
 
+def is_excluded(path: pathlib.Path) -> bool:
+    return any(part in EXCLUDED_DIRS or part.endswith(".xcodeproj") for part in path.parts)
+
+
 def extract_fenced_section(markdown: str, heading: str) -> str | None:
-    pattern = rf"^###\s+{re.escape(heading)}\b.*?```(?:text)?\n(.*?)\n```"
-    match = re.search(pattern, markdown, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    normalized = markdown.replace("\r\n", "\n")
+    start_m = re.search(rf"^###\s+{re.escape(heading)}\b[^\n]*\n", normalized, flags=re.M)
+    if not start_m:
         return None
-    return match.group(1).strip()
+    rest = normalized[start_m.end() :]
+    next_h = re.search(r"^#{1,3}\s+", rest, flags=re.M)
+    block = rest[: next_h.start()] if next_h else rest
+    fence_m = re.search(r"```(?:text)?\n(.*?)```", block, flags=re.S)
+    if not fence_m:
+        return None
+    return fence_m.group(1).strip()
 
 
 def extract_table_field(markdown: str, field_name: str) -> str | None:
-    # Prefer backtick-wrapped value, fall back to plain cell value (stripping trailing italic notes)
+    normalized = markdown.replace("\r\n", "\n")
     pattern_bt = rf"\|\s*\*\*{re.escape(field_name)}\*\*[^|]*\|\s*`([^`]+)`"
-    match = re.search(pattern_bt, markdown)
+    match = re.search(pattern_bt, normalized)
     if match:
         return match.group(1).strip()
     pattern_plain = rf"\|\s*\*\*{re.escape(field_name)}\*\*[^|]*\|\s*([^|\n]+)"
-    match = re.search(pattern_plain, markdown)
+    match = re.search(pattern_plain, normalized)
     if match:
         val = re.sub(r"\s*\*.*?\*\s*$", "", match.group(1)).strip()
         return val or None
     return None
+
+
+def check_pricing_terms(field_name: str, value: str, findings: list[Finding]) -> None:
+    for pat in PRICING_PATTERNS:
+        m = re.search(pat, value, flags=re.IGNORECASE)
+        if m:
+            findings.append(
+                Finding(
+                    "ERROR",
+                    "Guideline 2.3.7",
+                    f"{field_name} contains pricing term '{m.group(0)}'. Remove pricing language from {field_name}.",
+                )
+            )
+            return
 
 
 def check_app_store_md(findings: list[Finding]) -> None:
@@ -113,6 +141,7 @@ def check_app_store_md(findings: list[Finding]) -> None:
             findings.append(Finding("ERROR", "Metadata", f"App Name is {len(app_name)}/{LIMITS['App Name']} chars: '{app_name}'"))
         else:
             findings.append(Finding("PASS", "Metadata", f"App Name: {len(app_name)}/{LIMITS['App Name']} chars"))
+        check_pricing_terms("App Name", app_name, findings)
 
     sections = ["Subtitle", "Promotional Text", "Keywords", "Description", "What's New"]
     pricing_checked = {"Subtitle", "Promotional Text", "Keywords", "What's New"}
@@ -129,21 +158,9 @@ def check_app_store_md(findings: list[Finding]) -> None:
         else:
             findings.append(Finding("PASS", "Metadata", f"{name}: {len(val)}/{limit} chars"))
 
-        # Guideline 2.3.7 pricing check
         if name in pricing_checked:
-            for pat in PRICING_PATTERNS:
-                m = re.search(pat, val, flags=re.IGNORECASE)
-                if m:
-                    findings.append(
-                        Finding(
-                            "ERROR",
-                            "Guideline 2.3.7",
-                            f"{name} contains pricing term '{m.group(0)}'. Remove pricing language from {name}.",
-                        )
-                    )
-                    break
+            check_pricing_terms(name, val, findings)
 
-        # Keywords hygiene
         if name == "Keywords":
             if ", " in val:
                 findings.append(Finding("WARN", "ASO", "Keywords contain spaces after commas — remove spaces to save characters."))
@@ -160,9 +177,8 @@ def check_project_yml(findings: list[Finding]) -> None:
         return
 
     raw_text = yml_path.read_text(encoding="utf-8")
-    # Strip YAML full-line and inline comments so commented-out examples don't cause false mismatches
     text = "\n".join(line.split("#", 1)[0] for line in raw_text.splitlines())
-    versions = re.findall(r'MARKETING_VERSION:\s*"?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"?', text)
+    versions = re.findall(r"""MARKETING_VERSION:\s*['"]?([0-9]+\.[0-9]+(?:\.[0-9]+)?)['"]?""", text)
     unique_versions = sorted(set(versions))
     if not versions:
         findings.append(Finding("WARN", "XcodeGen", "No MARKETING_VERSION found in project.yml."))
@@ -177,12 +193,14 @@ def check_project_yml(findings: list[Finding]) -> None:
     else:
         findings.append(Finding("PASS", "XcodeGen", f"MARKETING_VERSION synced across targets: {unique_versions[0]}"))
 
-    if re.search(r'DEVELOPMENT_TEAM:\s*""', text) or "YOUR_TEAM_ID" in text:
+    team_matches = re.findall(r"""DEVELOPMENT_TEAM:\s*['"]?([A-Za-z0-9_]*)['"]?""", text)
+    valid_teams = [t for t in team_matches if re.fullmatch(r"[A-Z0-9]{10}", t)]
+    if not valid_teams or "YOUR_TEAM_ID" in text:
         findings.append(
             Finding(
                 "WARN",
                 "Signing",
-                "DEVELOPMENT_TEAM is unset in project.yml. Set your 10-char Apple Team ID before archiving for App Store Connect.",
+                "DEVELOPMENT_TEAM is unset or invalid in project.yml. Set your 10-char Apple Team ID before archiving for App Store Connect.",
             )
         )
     else:
@@ -190,16 +208,13 @@ def check_project_yml(findings: list[Finding]) -> None:
 
 
 def check_privacy_and_plist(findings: list[Finding]) -> None:
-    privacy_files = list(ROOT.rglob("PrivacyInfo.xcprivacy"))
+    privacy_files = [p for p in ROOT.rglob("PrivacyInfo.xcprivacy") if not is_excluded(p)]
     if not privacy_files:
         findings.append(Finding("ERROR", "Privacy", "No PrivacyInfo.xcprivacy found (ITMS-91053 requires a privacy manifest)."))
     else:
         findings.append(Finding("PASS", "Privacy", f"Found {len(privacy_files)} PrivacyInfo.xcprivacy manifest(s)"))
 
-    plist_files = [
-        p for p in ROOT.rglob("Info.plist")
-        if ".xcodeproj" not in p.parts and "build" not in p.parts and "DerivedData" not in p.parts
-    ]
+    plist_files = [p for p in ROOT.rglob("Info.plist") if not is_excluded(p)]
     if not plist_files:
         findings.append(Finding("WARN", "Export Compliance", "No Info.plist found to verify ITSAppUsesNonExemptEncryption."))
     else:
@@ -212,6 +227,21 @@ def check_privacy_and_plist(findings: list[Finding]) -> None:
                     "WARN",
                     "Export Compliance",
                     "ITSAppUsesNonExemptEncryption missing from Info.plist (App Store Connect will prompt on every build).",
+                )
+            )
+
+    # AppIcon 1024x1024 asset check
+    icon_sets = [p for p in ROOT.rglob("AppIcon.appiconset") if p.is_dir() and not is_excluded(p)]
+    if icon_sets:
+        has_icon_png = any(list(icon_dir.glob("*.png")) for icon_dir in icon_sets)
+        if has_icon_png:
+            findings.append(Finding("PASS", "App Icon", "AppIcon.appiconset contains a PNG asset"))
+        else:
+            findings.append(
+                Finding(
+                    "WARN",
+                    "App Icon",
+                    "AppIcon.appiconset has no 1024x1024 PNG yet (App Store Connect requires an app icon before archiving).",
                 )
             )
 
@@ -229,7 +259,6 @@ def inspect_png_sips(path: pathlib.Path) -> tuple[int, int, bool]:
 
 
 def strip_alpha_png(path: pathlib.Path) -> None:
-    # Convert via JPEG intermediate or macOS sips -> bmp -> png to guarantee alpha channel removal
     tmp_bmp = path.with_suffix(".tmp.bmp")
     try:
         subprocess.check_call(["sips", "-s", "format", "bmp", str(path), "--out", str(tmp_bmp)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -247,36 +276,37 @@ def check_screenshots(findings: list[Finding], fix_alpha: bool) -> None:
 
     pngs = sorted(p for p in shot_dir.glob("*.png"))
     if not pngs:
-        findings.append(Finding("WARN", "Screenshots", "No top-level PNGs in Screenshots_AppStore/ yet (run ./scripts/screenshots.sh)."))
+        findings.append(Finding("WARN", "Screenshots", "No top-level PNGs in Screenshots_AppStore/ yet (run make screenshots)."))
         return
 
     bad_alpha = 0
     bad_size = 0
+    inspect_failed = 0
     for png in pngs:
         try:
             w, h, has_alpha = inspect_png_sips(png)
-        except Exception as exc:
-            findings.append(Finding("WARN", "Screenshots", f"Could not inspect {png.name}: {exc}"))
-            continue
-
-        if has_alpha:
-            if fix_alpha:
-                strip_alpha_png(png)
-                _, _, still_alpha = inspect_png_sips(png)
-                if not still_alpha:
-                    findings.append(Finding("PASS", "Screenshots", f"Stripped alpha channel from {png.name} ({w}x{h})"))
+            if has_alpha:
+                if fix_alpha:
+                    strip_alpha_png(png)
+                    _, _, still_alpha = inspect_png_sips(png)
+                    if not still_alpha:
+                        findings.append(Finding("PASS", "Screenshots", f"Stripped alpha channel from {png.name} ({w}x{h})"))
+                    else:
+                        bad_alpha += 1
+                        findings.append(Finding("ERROR", "Screenshots", f"{png.name} still has alpha channel after --fix-alpha."))
                 else:
                     bad_alpha += 1
-                    findings.append(Finding("ERROR", "Screenshots", f"{png.name} still has alpha channel after --fix-alpha."))
-            else:
-                bad_alpha += 1
-                findings.append(
-                    Finding(
-                        "ERROR",
-                        "Screenshots",
-                        f"{png.name} ({w}x{h}) has an alpha channel — App Store Connect requires RGB PNGs. Run with --fix-alpha.",
+                    findings.append(
+                        Finding(
+                            "ERROR",
+                            "Screenshots",
+                            f"{png.name} ({w}x{h}) has an alpha channel — App Store Connect requires RGB PNGs. Run with --fix-alpha.",
+                        )
                     )
-                )
+        except Exception as exc:
+            inspect_failed += 1
+            findings.append(Finding("WARN", "Screenshots", f"Could not inspect/process {png.name}: {exc}"))
+            continue
 
         if (w, h) not in VALID_IMAGE_SIZES:
             bad_size += 1
@@ -288,7 +318,7 @@ def check_screenshots(findings: list[Finding], fix_alpha: bool) -> None:
                 )
             )
 
-    if bad_alpha == 0 and bad_size == 0:
+    if bad_alpha == 0 and bad_size == 0 and inspect_failed == 0:
         findings.append(Finding("PASS", "Screenshots", f"All {len(pngs)} PNG(s) in Screenshots_AppStore/ are valid RGB App Store dimensions"))
 
 

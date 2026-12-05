@@ -23,20 +23,60 @@ UI_TEST_TARGET="${SCHEME}UITests"
 RAW_DIR="${ROOT_DIR}/Screenshots_AppStore/raw"
 mkdir -p "$RAW_DIR"
 
-# Choose simulator (user arg or auto-detect newest available Pro Max / Pro iPhone)
-SIM_NAME="${1:-}"
-if [[ -z "$SIM_NAME" ]]; then
-  SIM_NAME="$(xcrun simctl list devices available iPhone | grep -E 'iPhone [0-9]+ Pro Max' | tail -n 1 | sed -E 's/^[[:space:]]+([^(]+) \(.*/\1/' | xargs || true)"
-fi
-if [[ -z "$SIM_NAME" ]]; then
-  SIM_NAME="$(xcrun simctl list devices available iPhone | grep -E 'iPhone [0-9]+' | tail -n 1 | sed -E 's/^[[:space:]]+([^(]+) \(.*/\1/' | xargs || true)"
-fi
-if [[ -z "$SIM_NAME" ]]; then
-  echo "Error: No available iPhone Simulator found. Install an iOS Simulator runtime in Xcode." >&2
-  exit 1
-fi
+# Resolve Simulator name & UDID cleanly from simctl JSON (handles newest iOS runtime & exact matches)
+REQUESTED_SIM="${1:-}"
+SIM_INFO="$(python3 - "$REQUESTED_SIM" <<'PY'
+import json, re, subprocess, sys
 
-SIM_UDID="$(xcrun simctl list devices available | grep -F "${SIM_NAME} (" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')"
+requested = sys.argv[1].strip()
+data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True))
+
+def runtime_key(rt: str) -> tuple[int, ...]:
+    nums = [int(n) for n in re.findall(r"\d+", rt)]
+    return tuple(nums)
+
+candidates = []
+for rt, devices in data.get("devices", {}).items():
+    if "iOS" not in rt:
+        continue
+    for d in devices:
+        if not d.get("isAvailable"):
+            continue
+        name = d.get("name", "")
+        if "iPhone" not in name:
+            continue
+        candidates.append((runtime_key(rt), name, d["udid"]))
+
+if not candidates:
+    sys.exit(2)
+
+if requested:
+    exact = [c for c in candidates if c[1] == requested]
+    if not exact:
+        sys.exit(3)
+    exact.sort(key=lambda c: c[0])
+    _, name, udid = exact[-1]
+else:
+    pro_max = [c for c in candidates if "Pro Max" in c[1]]
+    pool = pro_max or candidates
+    pool.sort(key=lambda c: (c[0], c[1]))
+    _, name, udid = pool[-1]
+
+print(f"{name}|{udid}")
+PY
+)" || {
+  rc=$?
+  if [[ "$rc" -eq 3 ]]; then
+    echo "Error: Simulator '${REQUESTED_SIM}' not found among available iPhone simulators." >&2
+    echo "Run 'xcrun simctl list devices available iPhone' to see installed simulators." >&2
+  else
+    echo "Error: No available iPhone Simulator found. Install an iOS Simulator runtime in Xcode." >&2
+  fi
+  exit 1
+}
+
+SIM_NAME="${SIM_INFO%%|*}"
+SIM_UDID="${SIM_INFO#*|}"
 echo "=== Capturing Screenshots on ${SIM_NAME} (${SIM_UDID}) ==="
 
 # Boot simulator and apply Apple marketing 9:41 status bar

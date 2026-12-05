@@ -1,9 +1,9 @@
-# Preset: WidgetKit, Live Activities, WatchOS & CarPlay Extensions
+# Preset: WidgetKit, Live Activities, watchOS & CarPlay Extensions
 
 Multi-target apps are one of the most common sources of Xcode Cloud upload errors. Follow these rules in `project.yml`.
 
 ## 1. Keep Versions Strictly Synced
-Every app extension (`WidgetKit`, `WatchOS`, `NotificationService`, etc.) **must** share the exact same `MARKETING_VERSION` as the main iOS app target.
+Every app extension (`WidgetKit`, `watchOS`, `NotificationService`, etc.) **must** share the exact same `MARKETING_VERSION` as the main iOS app target.
 - `python3 scripts/preflight.py` verifies `MARKETING_VERSION` consistency across all targets in `project.yml`.
 
 ## 2. Shared Data via App Groups

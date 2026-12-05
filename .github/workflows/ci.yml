@@ -17,6 +17,9 @@ jobs:
       - name: Check shell script syntax
         run: bash -n scripts/init.sh scripts/screenshots.sh ci_scripts/ci_post_clone.sh
 
+      - name: Check Swift script syntax
+        run: swiftc -parse scripts/frame_screenshots.swift
+
       - name: Run App Store Preflight Validator
         run: python3 scripts/preflight.py
 

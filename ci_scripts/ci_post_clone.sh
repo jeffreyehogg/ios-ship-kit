@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Xcode Cloud Post-Clone Script
 # Runs automatically after Xcode Cloud clones your repository.
 # Docs: https://developer.apple.com/documentation/xcode/writing-custom-build-scripts
