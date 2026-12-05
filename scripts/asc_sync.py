@@ -36,6 +36,15 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+def resolve_root(repo_arg: str | None) -> pathlib.Path:
+    if repo_arg:
+        return pathlib.Path(repo_arg).expanduser().resolve()
+    cwd = pathlib.Path.cwd()
+    if (cwd / "APP_STORE.md").exists():
+        return cwd
+    return pathlib.Path(__file__).resolve().parent.parent
+
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 API_BASE = "https://api.appstoreconnect.apple.com/v1"
 
@@ -130,7 +139,10 @@ def parse_app_store_md() -> dict[str, str]:
 
     def table(field: str) -> str:
         m = re.search(rf"\|\s*\*\*{re.escape(field)}\*\*[^|]*\|\s*`([^`]+)`", md)
-        return m.group(1).strip() if m else ""
+        if m:
+            return m.group(1).strip()
+        m2 = re.search(rf"\|\s*\*\*{re.escape(field)}\*\*[^|]*\|\s*([^|\n]+)", md)
+        return re.sub(r"\s*\*.*?\*\s*$", "", m2.group(1)).strip() if m2 else ""
 
     return {
         "appName": table("App Name"),
@@ -403,16 +415,21 @@ def cmd_upload_screenshots(client: ASCClient, bundle_id: str, locale: str, repla
 
 
 def main() -> int:
-    load_env_file()
+    global ROOT
     parser = argparse.ArgumentParser(description="Zero-dependency App Store Connect API Sync")
+    parser.add_argument("--repo", help="Path to target iOS repo (defaults to CWD if APP_STORE.md exists, else kit root)")
     parser.add_argument("--dry-run", action="store_true", help="Parse APP_STORE.md and preview payloads without API writes")
     parser.add_argument("--check-auth", action="store_true", help="Verify ES256 JWT auth and fetch app record")
     parser.add_argument("--status", action="store_true", help="Show App Store versions and latest Xcode Cloud builds")
     parser.add_argument("--sync-metadata", action="store_true", help="Push copy from APP_STORE.md to App Store Connect")
     parser.add_argument("--upload-screenshots", action="store_true", help="Upload Screenshots_AppStore/*.png to App Store Connect")
     parser.add_argument("--replace-screenshots", action="store_true", help="Delete existing screenshots in each set before uploading")
-    parser.add_argument("--locale", default=os.environ.get("ASC_LOCALE", "en-US"), help="Localization code (default: en-US)")
+    parser.add_argument("--locale", default=None, help="Localization code (default: en-US)")
     args = parser.parse_args()
+    ROOT = resolve_root(args.repo)
+    load_env_file()
+    if not args.locale:
+        args.locale = os.environ.get("ASC_LOCALE", "en-US")
 
     meta = parse_app_store_md()
 

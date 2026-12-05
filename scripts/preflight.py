@@ -19,6 +19,15 @@ import subprocess
 import sys
 from dataclasses import dataclass, asdict
 
+def resolve_root(repo_arg: str | None) -> pathlib.Path:
+    if repo_arg:
+        return pathlib.Path(repo_arg).expanduser().resolve()
+    cwd = pathlib.Path.cwd()
+    if (cwd / "APP_STORE.md").exists() or (cwd / "project.yml").exists():
+        return cwd
+    return pathlib.Path(__file__).resolve().parent.parent
+
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 LIMITS = {
@@ -76,10 +85,16 @@ def extract_fenced_section(markdown: str, heading: str) -> str | None:
 
 
 def extract_table_field(markdown: str, field_name: str) -> str | None:
-    pattern = rf"\|\s*\*\*{re.escape(field_name)}\*\*[^|]*\|\s*`([^`]+)`"
-    match = re.search(pattern, markdown)
+    # Prefer backtick-wrapped value, fall back to plain cell value (stripping trailing italic notes)
+    pattern_bt = rf"\|\s*\*\*{re.escape(field_name)}\*\*[^|]*\|\s*`([^`]+)`"
+    match = re.search(pattern_bt, markdown)
     if match:
         return match.group(1).strip()
+    pattern_plain = rf"\|\s*\*\*{re.escape(field_name)}\*\*[^|]*\|\s*([^|\n]+)"
+    match = re.search(pattern_plain, markdown)
+    if match:
+        val = re.sub(r"\s*\*.*?\*\s*$", "", match.group(1)).strip()
+        return val or None
     return None
 
 
@@ -278,11 +293,14 @@ def check_screenshots(findings: list[Finding], fix_alpha: bool) -> None:
 
 
 def main() -> int:
+    global ROOT
     parser = argparse.ArgumentParser(description="App Store Preflight Validator")
+    parser.add_argument("--repo", help="Path to target iOS repo (defaults to CWD if APP_STORE.md exists, else kit root)")
     parser.add_argument("--json", action="store_true", help="Output structured JSON for AI agents/CI")
     parser.add_argument("--fix-alpha", action="store_true", help="Automatically strip alpha channels from PNGs in Screenshots_AppStore/")
     parser.add_argument("--strict", action="store_true", help="Treat warnings as errors")
     args = parser.parse_args()
+    ROOT = resolve_root(args.repo)
 
     findings: list[Finding] = []
     check_app_store_md(findings)
