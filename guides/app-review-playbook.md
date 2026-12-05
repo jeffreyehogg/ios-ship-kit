@@ -7,7 +7,23 @@ These rules come directly from real App Store rejections. Keep them in mind befo
 ## Guideline 2.3.7 — Accurate Metadata (Pricing Terms)
 - **Why it happens:** Putting `"Free"`, `"100% Free"`, `"Zero Paywalls"`, or `"No Subscriptions"` in your **Subtitle**, **Promotional Text**, **Keywords**, **What's New**, **Screenshots**, or **Promotional Banners**.
 - **Fix:** Remove all pricing language from those fields and graphics. Focus on concrete user value instead (e.g., `"Feeds, Naps, Diapers & Solids"`).
-- **Automated guard:** `make preflight` (`python3 scripts/preflight.py`) automatically scans **App Name**, **Subtitle**, **Promotional Text**, **Keywords**, and **What's New** in `APP_STORE.md`. Double-check screenshot headlines in `Screenshots_AppStore/slides.json` and any banners manually.
+- **Automated guard:** `make preflight` (`python3 scripts/preflight.py`) automatically scans **App Name**, **Subtitle**, **Promotional Text**, **Keywords**, **What's New** in `APP_STORE.md`, plus `Screenshots_AppStore/slides.json` headlines and subtitles. Double-check any custom banners manually.
+
+## Guideline 2.3.10 — Accurate Metadata (No Other Platforms)
+- **Why it happens:** Mentioning `Android`, `Google Play`, `Play Store`, or `Windows` in your App Store copy or screenshot headlines.
+- **Fix:** Keep all App Store copy focused on iOS / Apple platforms. `make preflight` flags competitor platform names automatically.
+
+## Guideline 1.5 — Live Support & Privacy URLs
+- **Why it happens:** Broken `404` links or leftover `example.com` URLs in App Store Connect.
+- **Fix:** Host live pages (starter templates in `docs/privacy.html` and `docs/support.html`) and verify them with `python3 scripts/preflight.py --check-urls`.
+
+## Guideline 5.1.1 / ITMS-90683 — Missing Permission Strings
+- **Why it happens:** Using Camera, Photos, Location, Contacts, HealthKit, Bluetooth, Face ID, or Speech APIs without a descriptive `NS*UsageDescription` in `Info.plist`.
+- **Fix:** Add a specific, user-friendly explanation in `Info.plist`. `make preflight` scans your Swift source and checks `Info.plist` automatically.
+
+## Guideline 2.5.1 / ITMS-90809 — Deprecated `UIWebView` & Private APIs
+- **Why it happens:** Referencing legacy `UIWebView` or `/System/Library/PrivateFrameworks`.
+- **Fix:** Use `WKWebView` and public Apple frameworks only (`make preflight` flags these automatically).
 
 ## Guideline 2.1 — Information Needed / Incomplete App
 - **Why it happens:** Reviewers can't quickly reach core features, or want proof the app works on a physical device.

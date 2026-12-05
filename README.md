@@ -95,7 +95,7 @@ Run `make help` anytime:
 | `make generate` | Regenerate `.xcodeproj` from `project.yml` |
 | `make build` | Build the app for iOS Simulator |
 | `make test` | Run Swift unit tests on an available iPhone Simulator |
-| `make preflight` | Catch character limits, Guideline 2.3.7 pricing words, version mismatches, missing privacy manifests & PNG alpha channels |
+| `make preflight` | Catch metadata limits, Guidelines 2.3.7 / 2.3.10 / 5.1.1 / 2.5.1 / 3.1.2, version mismatches, privacy manifests & PNG alpha channels (add `--check-urls` to test live URLs) |
 | `make screenshots` | Capture clean `9:41` Simulator screenshots and frame `6.9"`, `6.7"`, `6.3"` RGB PNGs |
 | `make frame` | Re-frame raw screenshots in `Screenshots_AppStore/raw/` after tweaking `slides.json` (run `make screenshots` once first) |
 | `make asc-setup` | *(Optional)* One-time wizard to connect App Store Connect API |
