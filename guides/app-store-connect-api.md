@@ -22,23 +22,29 @@ It lets you and your AI agent:
 
 ---
 
-## 2. Configure `.env.asc` (Gitignored)
+## 2. Configure `.env.asc` (Per-Repo or Global)
+
+For a **single repo**, copy `.env.asc.example` to `.env.asc` in your repo root.  
+To **configure once across all your iOS apps**, place it at `~/.appstoreconnect/.env.asc` and leave `ASC_BUNDLE_ID` blank (each app's Bundle ID is read automatically from its `APP_STORE.md`):
 
 ```bash
-cp .env.asc.example .env.asc
+mkdir -p ~/.appstoreconnect && chmod 700 ~/.appstoreconnect
+cp .env.asc.example ~/.appstoreconnect/.env.asc
+chmod 600 ~/.appstoreconnect/.env.asc
 ```
 
-Edit `.env.asc`:
+Edit `~/.appstoreconnect/.env.asc`:
 
 ```env
 ASC_ISSUER_ID=00000000-0000-0000-0000-000000000000
 ASC_KEY_ID=ABC1234567
 ASC_KEY_PATH=/Users/yourname/.appstoreconnect/AuthKey_ABC1234567.p8
-ASC_BUNDLE_ID=com.yourname.yourapp
+# Leave ASC_BUNDLE_ID blank to auto-detect from each repo's APP_STORE.md
+ASC_BUNDLE_ID=
 ASC_LOCALE=en-US
 ```
 
-> **Security:** `.env.asc` and `*.p8` are already in `.gitignore`. Never commit API keys to Git.
+> **Lookup order:** `asc_sync.py` checks `<repo>/.env.asc` → `~/.appstoreconnect/.env.asc` → `<ios-ship-kit>/.env.asc`. `.env.asc` and `*.p8` are gitignored — never commit API keys to Git.
 
 ---
 

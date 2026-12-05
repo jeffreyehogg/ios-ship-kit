@@ -59,15 +59,23 @@ DISPLAY_TYPE_MAP = {
 
 
 def load_env_file() -> None:
-    env_path = ROOT / ".env.asc"
-    if not env_path.exists():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    kit_root = pathlib.Path(__file__).resolve().parent.parent
+    candidates = [
+        ROOT / ".env.asc",
+        pathlib.Path.home() / ".appstoreconnect" / ".env.asc",
+        kit_root / ".env.asc",
+    ]
+    for env_path in candidates:
+        if not env_path.exists():
             continue
-        key, val = line.split("=", 1)
-        os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            val = val.strip().strip('"').strip("'")
+            if val:
+                os.environ.setdefault(key.strip(), val)
 
 
 def b64url(data: bytes) -> str:
